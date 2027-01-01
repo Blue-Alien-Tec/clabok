@@ -57,6 +57,7 @@ internal/       The Go packages, one directory per concern.
   textinput/
   transfer/     Container and text-form transfer.
   tui/
+  values/
 scripts/        Check, release and install scripts.
 ```
 <!-- /repolayout:9199884908051996219 -->
