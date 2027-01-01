@@ -1,26 +1,26 @@
 class Clabok < Formula
   desc "Command-line authoring tool for structured Markdown books"
   homepage "https://github.com/Blue-Alien-Tec/clabok"
-  version "1.1.5"
+  version "1.2.0"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_darwin_arm64.tar.gz"
-      sha256 "400e58da61773abb96ea049c1e59a3ac8feb96ca5c4574c62a510ba5fa3c85a9"
+      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_darwin_arm64.tar.gz"
+      sha256 "5e840b682b747eee012b3c970823caa8d7053ee5b4f33d5d4ee680dd18afd6e0"
     else
-      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_darwin_amd64.tar.gz"
-      sha256 "a53efeaf13a1dfda5051de250292c17bef2738f0273d6687a305355ffcf5829d"
+      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_darwin_amd64.tar.gz"
+      sha256 "dc1254470bcfa9d6b2de1341c7c0b83fca92a7eda1fc36eb5a59408ad72c570c"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_linux_arm64.tar.gz"
-      sha256 "112b09e1ea653a6e66429aa8c24bf5ab2f191678e7659bf39be2c7b0ccf9d6f2"
+      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_linux_arm64.tar.gz"
+      sha256 "dcf3b27ebde41b47d2e5a9ab772f5970389c08fd46e4b0a9111689a87d84a9a1"
     else
-      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_linux_amd64.tar.gz"
-      sha256 "b3d886cc931c19c8a043b7dec5770d1afa165b27409d465f51bfb6fe2c1375c3"
+      url "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_linux_amd64.tar.gz"
+      sha256 "21cfb8013da6da33f7eeddcfb1dd2e31cd305077a92dbeb5c2e2969bd8e42c7d"
     end
   end
 

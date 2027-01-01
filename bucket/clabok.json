@@ -1,16 +1,16 @@
 {
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "Command-line authoring tool for structured Markdown books",
   "homepage": "https://github.com/Blue-Alien-Tec/clabok",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_windows_amd64.zip",
-      "hash": "12565735143faea83b2ec5ba70f8f8ccd4b8dd9be87411f13719a04bc919e15c"
+      "url": "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_windows_amd64.zip",
+      "hash": "5dfffd1320c7adf905465f02fc9708fffeed7ffcc748e9db208902a23833c44a"
     },
     "arm64": {
-      "url": "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.1.5/pecia_1.1.5_windows_arm64.zip",
-      "hash": "3e761bca3bbeac9d394728da2698799db3fc3e312a1d6d93bc7c0d3e9062b978"
+      "url": "https://github.com/Blue-Alien-Tec/clabok/releases/download/v1.2.0/pecia_1.2.0_windows_arm64.zip",
+      "hash": "27397f111c024fcc3ff89d0f301895262b320cc66d809aec294bfb4702250dce"
     }
   },
   "bin": "pecia.exe",
