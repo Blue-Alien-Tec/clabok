@@ -8,6 +8,7 @@ import (
 	"github.com/Blue-Alien-Tec/clabok/internal/cli"
 	"github.com/Blue-Alien-Tec/clabok/internal/lifecycle"
 	"github.com/Blue-Alien-Tec/clabok/internal/model"
+	"github.com/Blue-Alien-Tec/clabok/internal/render"
 	"github.com/Blue-Alien-Tec/clabok/internal/store"
 )
 
@@ -41,6 +42,7 @@ func Register(registry *cli.Registry) {
 			set.Var(&input.QueryModes, "query-mode", "per-query mode (repeatable)")
 			set.StringVar(&input.Join, "join", "or", "combine queries with and or or")
 			set.StringVar(&input.Mode, "mode", "literal", "default match mode: literal, glob or regex")
+			set.StringVar(&input.Surface, "surface", "source", "search surface: source (blocks/layouts) or rendered (output files; no book open needed)")
 			set.IntVar(&input.Fuzzy, "fuzzy", 0, "fuzzy edit distance 1 to 3 (literal)")
 			set.StringVar(&input.Field, "field", "", "comma-separated fields (default body,title)")
 			set.StringVar(&input.Kind, "kind", "", "comma-separated node kinds")
@@ -88,7 +90,18 @@ func Register(registry *cli.Registry) {
 			if registryErr != nil {
 				return nil, cli.Fail("search.registry-invalid", "%v", registryErr)
 			}
-			found, findErr := New(life, registry, layout.Root).Find(options)
+			service := New(life, registry, layout.Root)
+			if options.Surface == "rendered" {
+				envForRender := env
+				service.RenderBook = func(entry store.RegistryEntry) ([]render.File, error) {
+					rendered, renderErr := render.RenderClosedBook(envForRender, entry.ID)
+					if renderErr != nil {
+						return nil, renderErr
+					}
+					return rendered.Files, nil
+				}
+			}
+			found, findErr := service.Find(options)
 			if findErr != nil {
 				return nil, asCLI(findErr)
 			}
@@ -121,6 +134,7 @@ type inputOptions struct {
 	Queries     stringList
 	Join        string
 	Mode        string
+	Surface     string
 	Fuzzy       int
 	Field       string
 	Kind        string
@@ -245,6 +259,13 @@ func parseOptions(env *cli.Env, input inputOptions) (Options, *cli.Error) {
 				"unknown group %q; use type, status, kind or part", group)
 		}
 	}
+	surface := strings.ToLower(strings.TrimSpace(input.Surface))
+	if surface == "" {
+		surface = "source"
+	}
+	if surface != "source" && surface != "rendered" {
+		return Options{}, cli.Usage("usage.invalid-value", "unknown surface %q; use source or rendered", input.Surface)
+	}
 	format := input.Format
 	switch format {
 	case "json":
@@ -258,7 +279,7 @@ func parseOptions(env *cli.Env, input inputOptions) (Options, *cli.Error) {
 	return Options{
 		Book: model.BookID(input.Book), All: input.All, Queries: queries, Join: input.Join,
 		Fields: fields.names(), FieldsExplicit: input.Field != "", IgnoreCase: input.IgnoreCase,
-		Word: input.Word, Context: input.Context, Filter: filter, Result: resultMode,
+		Word: input.Word, Context: input.Context, Filter: filter, Result: resultMode, Surface: surface,
 		Limit: input.Limit, Offset: input.Offset, RequireMatch: input.RequireMatch,
 		Snapshot: input.Snapshot, GroupBy: group, CountBy: countOnlyGroup,
 		IndexMode: input.IndexMode, Verify: input.Verify,
@@ -455,9 +476,11 @@ func asCLI(err error) *cli.Error {
 	}
 	switch searchErr.Code {
 	case "search.scope-required", "search.scope-conflict", "search.unknown-book", "search.unknown-id",
+		"search.surface-conflict", "search.surface-query",
 		"index.missing", "index.stale", "index.corrupt", "index.open-book", "index.unsupported":
 		return cli.Reject(searchErr.Code, "%s", searchErr.Message)
 	case "search.strict-failed", "search.read-failed", "search.unsupported-schema",
+		"search.render-failed", "search.render-unavailable",
 		"index.read-failed", "index.write-failed":
 		return cli.Fail(searchErr.Code, "%s", searchErr.Message)
 	default:

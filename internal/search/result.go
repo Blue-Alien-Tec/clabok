@@ -66,6 +66,7 @@ type header struct {
 	GroupBy       string      `json:"groupBy"`
 	Ref           *RefInfo    `json:"ref"`
 	Index         IndexInfo   `json:"index"`
+	Surface       string      `json:"surface,omitempty"`
 	Mode          string      `json:"mode"`
 	Scope         ScopeInfo   `json:"scope"`
 	Count         int         `json:"count"`
@@ -297,6 +298,10 @@ func (result Result) header() header {
 	if result.All {
 		scopeMode = "all"
 	}
+	scopeFields := result.Fields.names()
+	if result.Surface == "rendered" {
+		scopeFields = []string{"rendered"}
+	}
 	queries := make([]QueryInfo, len(result.Queries))
 	fuzzy := 0
 	mode := ""
@@ -329,9 +334,10 @@ func (result Result) header() header {
 		GroupBy:       result.GroupBy,
 		Ref:           result.Ref,
 		Index:         index,
+		Surface:       result.Surface,
 		Mode:          mode,
 		Scope: ScopeInfo{
-			Mode: scopeMode, Books: books, Fields: result.Fields.names(),
+			Mode: scopeMode, Books: books, Fields: scopeFields,
 			Node: node, Block: block, Kinds: kinds, Types: types,
 			Statuses: statuses, Part: result.Filter.Part, Locked: result.Filter.Locked,
 		},
@@ -766,6 +772,11 @@ func (result Result) Text(limit, offset int) string {
 		}
 		if !result.CountBy {
 			for _, match := range view.matches {
+				if match.Kind == "rendered" {
+					fmt.Fprintf(&builder, "%s:%d:%d: %s\n",
+						match.File, match.Line, match.Column, match.Text)
+					continue
+				}
 				target := match.Node
 				if match.Block != "" {
 					target = match.Block
@@ -801,6 +812,14 @@ func (result Result) Text(limit, offset int) string {
 			view.header.Count, view.header.Occurrences, view.bookCount, view.blockCount, view.nodeCount)
 	default:
 		for _, match := range view.matches {
+			if match.Kind == "rendered" {
+				fmt.Fprintf(&builder, "%s:%d:%d: %s\n",
+					match.File, match.Line, match.Column, match.Text)
+				for _, line := range match.Context {
+					fmt.Fprintf(&builder, "  %s\n", line)
+				}
+				continue
+			}
 			target := match.Node
 			if match.Block != "" {
 				target = match.Block

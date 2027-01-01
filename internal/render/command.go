@@ -481,6 +481,56 @@ func checkCommand(name string) *cli.Command {
 	}
 }
 
+// RenderClosedBook builds the rendered output of one registered book in memory, using the same cross-book,
+// navigation and catalog context as sync. It reads a closed book's container (or an open book's extracted state)
+// without opening, locking or writing the book.
+func RenderClosedBook(env *cli.Env, book model.BookID) (Result, *cli.Error) {
+	service, serviceErr := newService(env)
+	if serviceErr != nil {
+		return Result{}, serviceErr
+	}
+	values, configErr := config.Load(env)
+	if configErr != nil {
+		return Result{}, configErr
+	}
+	layout, layoutErr := store.NewLayout(values.StoreRoot)
+	if layoutErr != nil {
+		return Result{}, cli.AsError(layoutErr)
+	}
+	registry, registryErr := store.LoadRegistry(layout.Registry())
+	if registryErr != nil {
+		return Result{}, cli.AsError(registryErr)
+	}
+	entry, registered := registry.Find(book)
+	if !registered {
+		return Result{}, cli.Fail("render.not-registered", "book %q is not registered", book).
+			WithHint("register the book before rendering it")
+	}
+	target := filepath.Join(values.ProjectDir, filepath.FromSlash(entry.Path))
+	cross, crossErr := buildCrossIndex(service, registry)
+	if crossErr != nil {
+		return Result{}, crossErr
+	}
+	service.CrossLink, service.CrossBook = cross.forBook(book, relativeDir(values.ProjectDir, target))
+	var index []IndexEntry
+	if catalog != nil {
+		built, indexErr := catalog(env)
+		if indexErr != nil {
+			return Result{}, indexErr
+		}
+		index = built
+	}
+	service.Navigation = NavigationFor(registry, index, book, relativeDir(values.ProjectDir, target))
+	if entry.Kind == store.KindLibrary {
+		service.LibraryIndex = index
+	}
+	result, renderErr := service.Render(book)
+	if renderErr != nil {
+		return Result{}, cli.AsError(renderErr)
+	}
+	return result, nil
+}
+
 func newService(env *cli.Env) (*Service, *cli.Error) {
 	life, _, err := lifecycle.FromEnv(env)
 	if err != nil {

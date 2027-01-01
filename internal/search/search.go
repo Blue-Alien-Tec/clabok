@@ -119,6 +119,10 @@ type Options struct {
 	Context    int
 	Filter     Filter
 
+	// Surface is source (block bodies, titles, layouts and index) or rendered (the rendered output files
+	// an agent or human reads without opening the book). The empty value means source.
+	Surface string
+
 	// Result is matches, books, blocks, nodes or count. The empty value means matches.
 	Result string
 	Limit  int
@@ -147,6 +151,7 @@ type Result struct {
 	Fields   fieldFlags
 	Filter   Filter
 	Result   string
+	Surface  string
 	GroupBy  string
 	CountBy  bool
 	Index    IndexInfo
@@ -167,6 +172,9 @@ type Service struct {
 	Registry  *store.Registry
 	Sources   *source.Service
 	Index     *index.Service
+	// RenderBook builds the rendered output files of one registered book in memory for Surface=rendered.
+	// The CLI wires it to render.RenderClosedBook; nil reports search.render-unavailable.
+	RenderBook func(store.RegistryEntry) ([]render.File, error)
 }
 
 // New returns a search service over one registry.
@@ -187,6 +195,14 @@ func (service *Service) Find(options Options) (Result, error) {
 	}
 	var queries []Query
 	filterOnly := len(options.Queries) == 0 && strings.TrimSpace(options.Query) == ""
+	surface := strings.ToLower(strings.TrimSpace(options.Surface))
+	if surface == "" {
+		surface = "source"
+	}
+	if surface != "source" && surface != "rendered" {
+		return Result{}, fail("search.invalid-surface", "unknown surface %q; use source or rendered", options.Surface)
+	}
+	options.Surface = surface
 	var compiled []*Matcher
 	join := options.Join
 	if join == "" {
@@ -198,6 +214,11 @@ func (service *Service) Find(options Options) (Result, error) {
 	fields, err := parseFields(options.Fields)
 	if err != nil {
 		return Result{}, err
+	}
+	if surface == "rendered" {
+		if surfaceErr := validateRendered(options, filterOnly); surfaceErr != nil {
+			return Result{}, surfaceErr
+		}
 	}
 	if filterOnly {
 		if filterErr := validateFilterOnly(options); filterErr != nil {
@@ -237,10 +258,18 @@ func (service *Service) Find(options Options) (Result, error) {
 	if indexMode == "" {
 		indexMode = "auto"
 	}
+	if surface == "rendered" {
+		// Rendered search never uses the source index; it renders the book in memory.
+		indexMode = "off"
+	}
+	resultSurface := ""
+	if surface == "rendered" {
+		resultSurface = "rendered"
+	}
 	result := Result{
 		Book: string(options.Book), All: options.All, Queries: queries, Join: join,
-		Fields: fields, Filter: options.Filter, Result: options.Result, Warnings: []Warning{},
-		FilterOnly: filterOnly, GroupBy: options.GroupBy, CountBy: options.CountBy,
+		Fields: fields, Filter: options.Filter, Result: options.Result, Surface: resultSurface,
+		Warnings: []Warning{}, FilterOnly: filterOnly, GroupBy: options.GroupBy, CountBy: options.CountBy,
 		Index: IndexInfo{Mode: indexMode},
 	}
 	if options.Filter.Ref != model.ZeroID {
@@ -252,7 +281,13 @@ func (service *Service) Find(options Options) (Result, error) {
 		return Result{}, err
 	}
 	for _, entry := range entries {
-		if bookErr := service.searchBook(&result, entry, options, compiled, fields, join, filterOnly); bookErr != nil {
+		var bookErr error
+		if surface == "rendered" {
+			bookErr = service.searchRenderedBook(&result, entry, options, compiled, join)
+		} else {
+			bookErr = service.searchBook(&result, entry, options, compiled, fields, join, filterOnly)
+		}
+		if bookErr != nil {
 			var searchErr *Error
 			if options.All && errors.As(bookErr, &searchErr) && bookWarning(searchErr.Code) {
 				result.Warnings = append(result.Warnings, Warning{
@@ -316,7 +351,91 @@ func (service *Service) searchBook(result *Result, entry store.RegistryEntry, op
 
 // bookWarning reports whether a per-book error is a warning in an --all search.
 func bookWarning(code string) bool {
-	return code == "search.read-failed" || code == "search.unsupported-schema"
+	return code == "search.read-failed" || code == "search.unsupported-schema" ||
+		code == "search.render-failed"
+}
+
+// validateRendered rejects source-only scope options for the rendered surface.
+func validateRendered(options Options, filterOnly bool) error {
+	if filterOnly {
+		return fail("search.surface-query", "--surface rendered requires a query")
+	}
+	if options.FieldsExplicit {
+		return fail("search.surface-conflict", "--field does not apply to --surface rendered")
+	}
+	filter := options.Filter
+	if filter.Node != model.ZeroID || filter.Block != model.ZeroID || filter.Ref != model.ZeroID ||
+		len(filter.Kinds) > 0 || len(filter.Types) > 0 || len(filter.Statuses) > 0 ||
+		filter.Part != "" || filter.NodePath != "" || filter.Locked != nil || filter.MissingBody {
+		return fail("search.surface-conflict",
+			"source filters do not apply to --surface rendered; use queries with --book/--all/--book-path")
+	}
+	if options.GroupBy != "" || options.CountBy {
+		return fail("search.surface-conflict", "grouping does not apply to --surface rendered")
+	}
+	if options.Verify {
+		return fail("search.surface-conflict", "--verify does not apply to --surface rendered")
+	}
+	if options.IndexMode == "force" {
+		return fail("search.surface-conflict", "--index force does not apply to --surface rendered")
+	}
+	if options.Result == "blocks" || options.Result == "nodes" || options.Result == "books" {
+		return fail("search.surface-conflict",
+			"--result %s does not apply to --surface rendered; use matches or count", options.Result)
+	}
+	return nil
+}
+
+// searchRenderedBook renders one registered book in memory and matches the rendered output lines.
+// Rendering never opens, locks or writes the book; hits carry out-of-book coordinates (file, line, column).
+func (service *Service) searchRenderedBook(result *Result, entry store.RegistryEntry, options Options,
+	matchers []*Matcher, join string) error {
+	if service.RenderBook == nil {
+		return fail("search.render-unavailable", "rendered search is not available")
+	}
+	if options.Snapshot {
+		release, lockErr := service.Lifecycle.LockBookShared(entry.ID)
+		if lockErr != nil {
+			return fail("search.lock-failed", "book %q: %v", entry.ID, lockErr)
+		}
+		defer release()
+	}
+	files, err := service.RenderBook(entry)
+	if err != nil {
+		return fail("search.render-failed", "book %q could not be rendered: %v", entry.ID, err)
+	}
+	result.Books = append(result.Books, string(entry.ID))
+	queryCount := len(matchers)
+	joinAnd := join == "and" && queryCount > 1
+	context := options.Context
+	for _, file := range files {
+		if strings.TrimSpace(file.Path) == "" || file.Content == "" {
+			continue
+		}
+		full := path.Join(entry.Path, file.Path)
+		lines := splitLines(file.Content)
+		for index, line := range lines {
+			spans := matchLine(matchers, line)
+			if len(spans) == 0 {
+				continue
+			}
+			if joinAnd && !coversQueries(spans, queryCount) {
+				continue
+			}
+			match := Match{
+				Kind: "rendered", Book: string(entry.ID), BookPath: entry.Path, File: full,
+				Field: "rendered", Line: index + 1, Column: spans[0].Column, Offset: spans[0].Offset,
+				Length: spans[0].Length, Text: line, Spans: spans, Occurrences: len(spans),
+			}
+			if context > 0 {
+				match.Context = contextLines(lines, index, context)
+				match.Before = contextBefore(lines, index, context)
+				match.After = contextAfter(lines, index, context)
+			}
+			result.Matches = append(result.Matches, match)
+		}
+	}
+	return nil
 }
 
 // tryIndexed uses a fresh index when it can answer the request. It returns handled=false when the
