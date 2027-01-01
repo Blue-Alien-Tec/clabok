@@ -48,6 +48,10 @@ type badgeValues struct {
 	Detectors map[string]badge.Detector `json:"detectors,omitempty"`
 }
 
+type valueValues struct {
+	Detectors map[string]badge.Detector `json:"detectors,omitempty"`
+}
+
 type showValues struct {
 	Store       rootValues        `json:"store"`
 	Temp        rootValues        `json:"temp"`
@@ -57,6 +61,7 @@ type showValues struct {
 	Concurrency concurrencyValues `json:"concurrency"`
 	Asciiui     asciiuiValues     `json:"asciiui"`
 	Badges      badgeValues       `json:"badges"`
+	Values      valueValues       `json:"values"`
 }
 
 type showPayload struct {
@@ -85,6 +90,7 @@ func (payload showPayload) Text() string {
 		payload.Values.Grammar.Language, payload.Values.Grammar.Endpoint)
 	fmt.Fprintf(&builder, "asciiui: %d override(s)\n", len(payload.Values.Asciiui.Types))
 	fmt.Fprintf(&builder, "badges: %d detector(s)\n", len(payload.Values.Badges.Detectors))
+	fmt.Fprintf(&builder, "values: %d detector(s)\n", len(payload.Values.Values.Detectors))
 	return builder.String()
 }
 
@@ -210,6 +216,7 @@ func runShow(env *cli.Env, args []string) (*cli.Result, error) {
 			},
 			Asciiui: asciiuiValues{Types: values.AsciiUITypes},
 			Badges:  badgeValues{Detectors: values.BadgeDetectors},
+			Values:  valueValues{Detectors: values.ValueDetectors},
 		},
 	}}, nil
 }

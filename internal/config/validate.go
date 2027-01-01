@@ -9,6 +9,7 @@ import (
 
 	"github.com/Blue-Alien-Tec/clabok/internal/badge"
 	"github.com/Blue-Alien-Tec/clabok/internal/model"
+	"github.com/Blue-Alien-Tec/clabok/internal/values"
 )
 
 // Issue is one configuration problem.
@@ -144,6 +145,37 @@ func validate(document *file) []Issue {
 			if err := badge.ValidateDetector(name, document.Badges.Detectors[name]); err != nil {
 				issues = append(issues, Issue{
 					Code: "config.invalid-badge", Key: detectorPrefix + name,
+					Message: err.Error(),
+				})
+			}
+		}
+	}
+	if document.Values != nil {
+		names := make([]string, 0, len(document.Values.Detectors))
+		for name := range document.Values.Detectors {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if !values.ValidKey(name) {
+				issues = append(issues, Issue{
+					Code:    "config.invalid-value",
+					Key:     valueDetectorPrefix + name,
+					Message: "a value key may only contain letters, digits, '.', '_' and '-'",
+				})
+				continue
+			}
+			detector := document.Values.Detectors[name]
+			if err := badge.ValidateDetector(name, detector); err != nil {
+				issues = append(issues, Issue{
+					Code: "config.invalid-value", Key: valueDetectorPrefix + name,
+					Message: err.Error(),
+				})
+				continue
+			}
+			if err := values.DetectorAllowed(detector); err != nil {
+				issues = append(issues, Issue{
+					Code: "config.invalid-value", Key: valueDetectorPrefix + name,
 					Message: err.Error(),
 				})
 			}

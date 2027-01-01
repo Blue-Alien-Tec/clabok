@@ -75,7 +75,10 @@ type Service struct {
 	Navigation Navigation
 	// Detectors are the configured badge sources; nil means the built-in set only.
 	Detectors map[string]badge.Detector
-	// ProjectDir holds the repository facts for the badge detectors.
+	// ValueDetectors are the configured value token sources for {{key}} expansion; nil means no
+	// token can resolve.
+	ValueDetectors map[string]badge.Detector
+	// ProjectDir holds the repository facts for the badge detectors and value detectors.
 	ProjectDir string
 }
 
@@ -128,6 +131,9 @@ func (service *Service) render(source *source.Book) (Result, error) {
 			continue
 		}
 		bodies[id] = service.repoLayoutBody(id, manifest)
+	}
+	if valueErr := service.expandValues(bodies); valueErr != nil {
+		return Result{}, valueErr
 	}
 	mode := manifest.Settings.Output
 	badges := ""
@@ -1480,6 +1486,7 @@ func (service *Service) Check(book model.BookID) ([]Finding, error) {
 			})
 		}
 	}
+	findings = append(findings, service.valueFindings(bodies)...)
 
 	for id, body := range bodies {
 		for _, match := range refs.Pattern.FindAllStringSubmatch(body, -1) {

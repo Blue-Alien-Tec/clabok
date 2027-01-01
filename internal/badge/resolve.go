@@ -197,15 +197,63 @@ func excludedFromProject(projectDir, path string, patterns []*regexp.Regexp) boo
 	return false
 }
 
+// ResolveValue resolves one configured detector to its complete message for value token expansion
+// and validation. External detector kinds are rejected because render and sync never execute them.
+// The returned message is not truncated to the badge display limit.
+func (resolver Resolver) ResolveValue(id string) (string, bool, string) {
+	detector, exists := resolver.Detectors[id]
+	if !exists {
+		return "", false, fmt.Sprintf("no value detector %q is configured", id)
+	}
+	switch detector.Kind {
+	case KindCommand, KindHTTP:
+		return "", false, fmt.Sprintf("value detector %q uses %q, which is not available during render",
+			id, detector.Kind)
+	}
+	if detector.Kind == KindFile {
+		message, _, found, reason := resolver.resolveFileValue(detector)
+		if !found {
+			return "", false, reason
+		}
+		message = strings.TrimSpace(message)
+		if message == "" {
+			return "", false, fmt.Sprintf("value detector %q resolved to an empty value", id)
+		}
+		return message, true, ""
+	}
+	value, found, reason := resolver.resolveDetector(id, detector, 0)
+	if !found {
+		return "", false, reason
+	}
+	message := strings.TrimSpace(value.Message)
+	if message == "" {
+		return "", false, fmt.Sprintf("value detector %q resolved to an empty value", id)
+	}
+	return message, true, ""
+}
+
 func (resolver Resolver) resolveFile(id string, detector Detector) (Value, bool, string) {
-	path, found, reason := resolver.resolvePath(detector)
+	message, name, found, reason := resolver.resolveFileValue(detector)
 	if !found {
 		return Value{}, false, reason
+	}
+	message = cutMessage(message)
+	if message == "" {
+		return Value{}, false, fmt.Sprintf("%s resolved to an empty value", name)
+	}
+	return Value{Message: message, Source: name}, true, ""
+}
+
+// resolveFileValue resolves the raw file message before the badge display limit is applied.
+func (resolver Resolver) resolveFileValue(detector Detector) (string, string, bool, string) {
+	path, found, reason := resolver.resolvePath(detector)
+	if !found {
+		return "", "", false, reason
 	}
 	name := relativeName(resolver.ProjectDir, path)
 	data, readErr := os.ReadFile(path)
 	if readErr != nil {
-		return Value{}, false, fmt.Sprintf("%s cannot be read", name)
+		return "", name, false, fmt.Sprintf("%s cannot be read", name)
 	}
 	format := detector.Format
 	if format == "" {
@@ -214,15 +262,15 @@ func (resolver Resolver) resolveFile(id string, detector Detector) (Value, bool,
 	var message string
 	switch format {
 	case FormatText:
-		message = cutMessage(strings.TrimSpace(string(data)))
+		message = strings.TrimSpace(string(data))
 	case FormatRegex:
 		pattern, compileErr := compilePattern(detector)
 		if compileErr != nil {
-			return Value{}, false, compileErr.Error()
+			return "", name, false, compileErr.Error()
 		}
 		match := pattern.FindStringSubmatch(string(data))
 		if match == nil {
-			return Value{}, false, fmt.Sprintf("%s does not match %s", name, detector.Pattern)
+			return "", name, false, fmt.Sprintf("%s does not match %s", name, detector.Pattern)
 		}
 		message = match[0]
 		if len(match) > 1 {
@@ -231,24 +279,24 @@ func (resolver Resolver) resolveFile(id string, detector Detector) (Value, bool,
 	case FormatJSON, FormatYAML, FormatTOML, FormatXML:
 		parsed, parseErr := parseStructured(format, data)
 		if parseErr != nil {
-			return Value{}, false, fmt.Sprintf("%s: %v", name, parseErr)
+			return "", name, false, fmt.Sprintf("%s: %v", name, parseErr)
 		}
 		found, ok := queryValue(parsed, detector.Query)
 		if !ok {
-			return Value{}, false, fmt.Sprintf("%s has no %s", name, detector.Query)
+			return "", name, false, fmt.Sprintf("%s has no %s", name, detector.Query)
 		}
 		message = formatValue(found)
 	default:
-		return Value{}, false, "unknown file format"
+		return "", name, false, "unknown file format"
 	}
 	if mapped, ok := detector.Map[message]; ok {
 		message = mapped
 	}
-	message = cutMessage(detector.Prefix + message + detector.Suffix)
-	if message == "" {
-		return Value{}, false, fmt.Sprintf("%s resolved to an empty value", name)
+	message = detector.Prefix + message + detector.Suffix
+	if strings.TrimSpace(message) == "" {
+		return "", name, false, fmt.Sprintf("%s resolved to an empty value", name)
 	}
-	return Value{Message: message, Source: name}, true, ""
+	return message, name, true, ""
 }
 
 func (resolver Resolver) resolvePackage(id string, detector Detector) (Value, bool, string) {

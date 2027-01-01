@@ -54,6 +54,11 @@ type badgesSection struct {
 	Detectors map[string]badge.Detector `json:"detectors,omitempty"`
 }
 
+// valuesSection declares the value token detector table. Keys are the names used in {{key}} tokens.
+type valuesSection struct {
+	Detectors map[string]badge.Detector `json:"detectors,omitempty"`
+}
+
 // file is the on-disk document. Every leaf is a pointer so that "absent" and "explicitly zero"
 // stay distinguishable; `unset` restores the default instead of writing a zero.
 type file struct {
@@ -66,6 +71,7 @@ type file struct {
 	Concurrency *concurrencySection `json:"concurrency,omitempty"`
 	Asciiui     *asciiuiSection     `json:"asciiui,omitempty"`
 	Badges      *badgesSection      `json:"badges,omitempty"`
+	Values      *valuesSection      `json:"values,omitempty"`
 }
 
 type builtinDefaults struct {
@@ -210,6 +216,9 @@ func (f *file) prune() {
 	}
 	if f.Badges != nil && len(f.Badges.Detectors) == 0 {
 		f.Badges = nil
+	}
+	if f.Values != nil && len(f.Values.Detectors) == 0 {
+		f.Values = nil
 	}
 }
 

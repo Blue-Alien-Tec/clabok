@@ -776,6 +776,9 @@ func (service *Service) renderService() *render.Service {
 	renderService := render.New(service.Life)
 	if service.Values != nil {
 		renderService.Overrides = service.Values.AsciiUITypes
+		renderService.ProjectDir = service.Values.ProjectDir
+		renderService.Detectors = service.Values.BadgeDetectors
+		renderService.ValueDetectors = service.Values.ValueDetectors
 	}
 	return renderService
 }

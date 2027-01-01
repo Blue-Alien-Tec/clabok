@@ -37,6 +37,7 @@ type Values struct {
 	DaemonSocket    string
 	AsciiUITypes    map[string]string
 	BadgeDetectors  map[string]badge.Detector
+	ValueDetectors  map[string]badge.Detector
 }
 
 // Load returns the effective configuration for a command.
@@ -172,6 +173,9 @@ func resolve(document *file, location Location, globals cli.Globals) *Values {
 	}
 	if document.Badges != nil {
 		values.BadgeDetectors = document.Badges.Detectors
+	}
+	if document.Values != nil {
+		values.ValueDetectors = document.Values.Detectors
 	}
 	if mode := document.concurrencyMode(); mode != "" {
 		values.ConcurrencyMode = mode

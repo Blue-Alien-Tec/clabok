@@ -729,6 +729,18 @@ func prepareText(text string) preparedText {
 					continue
 				}
 			}
+			if line[index] == '{' && index+1 < len(line) && line[index+1] == '{' {
+				if offset := strings.Index(line[index+2:], "}}"); offset >= 0 {
+					end := index + 2 + offset + 2
+					spans = append(spans, maskedSpan{start: lineStart + index, end: lineStart + end})
+					builder.WriteString("code")
+					for count := 0; count < len("code"); count++ {
+						offsets = append(offsets, lineStart+index)
+					}
+					index = end
+					continue
+				}
+			}
 			if markers[index] {
 				builder.WriteByte(' ')
 			} else {

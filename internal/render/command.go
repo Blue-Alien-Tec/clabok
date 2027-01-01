@@ -544,6 +544,7 @@ func newService(env *cli.Env) (*Service, *cli.Error) {
 	service.Overrides = values.AsciiUITypes
 	service.ProjectDir = values.ProjectDir
 	service.Detectors = values.BadgeDetectors
+	service.ValueDetectors = values.ValueDetectors
 	return service, nil
 }
 

@@ -11,11 +11,14 @@ import (
 	"github.com/Blue-Alien-Tec/clabok/internal/cli"
 	"github.com/Blue-Alien-Tec/clabok/internal/jsonstrict"
 	"github.com/Blue-Alien-Tec/clabok/internal/model"
+	"github.com/Blue-Alien-Tec/clabok/internal/values"
 )
 
 const asciiuiPrefix = "asciiui.types."
 
 const detectorPrefix = "badges.detectors."
+
+const valueDetectorPrefix = "values.detectors."
 
 // detectorName extracts the detector id of a dynamic configuration key.
 func detectorName(key string) (string, bool) {
@@ -24,6 +27,19 @@ func detectorName(key string) (string, bool) {
 	}
 	name := strings.TrimPrefix(key, detectorPrefix)
 	if name == "" || strings.Contains(name, ".") {
+		return "", false
+	}
+	return name, true
+}
+
+// valueDetectorName extracts the value token key of a dynamic configuration key. Value keys may
+// contain dots, so the remainder is the complete key.
+func valueDetectorName(key string) (string, bool) {
+	if !strings.HasPrefix(key, valueDetectorPrefix) {
+		return "", false
+	}
+	name := strings.TrimPrefix(key, valueDetectorPrefix)
+	if !values.ValidKey(name) {
 		return "", false
 	}
 	return name, true
@@ -255,6 +271,7 @@ func knownKeys() []string {
 	}
 	names = append(names, asciiuiPrefix+"<name>")
 	names = append(names, detectorPrefix+"<id>")
+	names = append(names, valueDetectorPrefix+"<key>")
 	sort.Strings(names)
 	return names
 }
@@ -396,6 +413,46 @@ func documentDetectors(document *file) map[string]badge.Detector {
 	return document.Badges.Detectors
 }
 
+func setValueDetector(document *file, name, raw string) *cli.Error {
+	if !values.ValidKey(name) {
+		return cli.Usage("usage.invalid-value",
+			"values.detectors.%s: a value key may only contain letters, digits, '.', '_' and '-'", name).
+			WithDetails(map[string]any{"key": valueDetectorPrefix + name})
+	}
+	var detector badge.Detector
+	err := jsonstrict.Decode([]byte(strings.TrimSpace(raw)), &detector,
+		jsonstrict.Options{DisallowUnknownFields: true})
+	if err != nil {
+		return cli.Usage("usage.invalid-value",
+			"values.detectors.%s: expected one JSON detector object: %v", name, err).
+			WithDetails(map[string]any{"key": valueDetectorPrefix + name})
+	}
+	if validateErr := badge.ValidateDetector(name, detector); validateErr != nil {
+		return cli.Usage("usage.invalid-value", "%v", validateErr).
+			WithDetails(map[string]any{"key": valueDetectorPrefix + name})
+	}
+	if allowedErr := values.DetectorAllowed(detector); allowedErr != nil {
+		return cli.Usage("usage.invalid-value", "%s: %v", name, allowedErr).
+			WithDetails(map[string]any{"key": valueDetectorPrefix + name})
+	}
+	if document.Values == nil {
+		document.Values = &valuesSection{}
+	}
+	if document.Values.Detectors == nil {
+		document.Values.Detectors = map[string]badge.Detector{}
+	}
+	document.Values.Detectors[name] = detector
+	return nil
+}
+
+// documentValueDetectors returns the configured value token detector table, never nil.
+func documentValueDetectors(document *file) map[string]badge.Detector {
+	if document.Values == nil {
+		return nil
+	}
+	return document.Values.Detectors
+}
+
 func setMode(document *file, raw string) *cli.Error {
 	value := strings.TrimSpace(unquote(raw))
 	if value != "file" && value != "daemon" {
@@ -437,6 +494,12 @@ func lookupValue(document *file, key string) (any, string, *cli.Error) {
 		}
 		return nil, "default", nil
 	}
+	if name, ok := valueDetectorName(key); ok {
+		if detector, exists := documentValueDetectors(document)[name]; exists {
+			return detector, "file", nil
+		}
+		return nil, "default", nil
+	}
 	if name, ok := asciiuiName(key); ok {
 		value, exists := document.asciiuiTypes()[name]
 		if exists {
@@ -458,6 +521,12 @@ func lookupValue(document *file, key string) (any, string, *cli.Error) {
 func getValue(document *file, location Location, globals cli.Globals, key string) (any, string, *cli.Error) {
 	if name, ok := detectorName(key); ok {
 		if detector, exists := documentDetectors(document)[name]; exists {
+			return detector, "file", nil
+		}
+		return nil, "default", nil
+	}
+	if name, ok := valueDetectorName(key); ok {
+		if detector, exists := documentValueDetectors(document)[name]; exists {
 			return detector, "file", nil
 		}
 		return nil, "default", nil
@@ -500,6 +569,15 @@ func setValue(document *file, key, raw string) *cli.Error {
 		}
 		return setDetector(document, name, raw)
 	}
+	if name, ok := valueDetectorName(key); ok {
+		if strings.TrimSpace(raw) == "" {
+			if document.Values != nil {
+				delete(document.Values.Detectors, name)
+			}
+			return nil
+		}
+		return setValueDetector(document, name, raw)
+	}
 	if name, ok := asciiuiName(key); ok {
 		value := strings.TrimSpace(unquote(raw))
 		if value == "" {
@@ -528,6 +606,12 @@ func unsetValue(document *file, key string) *cli.Error {
 	if name, ok := detectorName(key); ok {
 		if document.Badges != nil {
 			delete(document.Badges.Detectors, name)
+		}
+		return nil
+	}
+	if name, ok := valueDetectorName(key); ok {
+		if document.Values != nil {
+			delete(document.Values.Detectors, name)
 		}
 		return nil
 	}
